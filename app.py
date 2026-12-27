@@ -68,6 +68,8 @@ def main():
     env.setdefault("NYXHOST_JWT_SECRET", secret_values["jwt"])
     env.setdefault("NYXHOST_VAULT_SECRET", secret_values["vault"])
     env.setdefault("NYXHOST_ADMIN_EMAIL", "admin@gmail.com")
+    railway = bool(env.get("RAILWAY_ENVIRONMENT") or env.get("RAILWAY_PROJECT_ID"))
+    web_port = int(env.get("PORT", "3000"))
     if public:
         env["VITE_SUPABASE_URL"]=public_url          # same origin: the web server proxies /auth/v1 and /rest/v1
         env["VITE_NYXHOST_PUBLIC"]="1"                # tells client.ts to stop guessing a LAN host:54321 URL
@@ -78,7 +80,7 @@ def main():
         env["NYXHOST_ALLOWED_HOST"]=domain
         if env.get("NYXHOST_ADMIN_PASSWORD","") in ("","admin@211707"):
             env["NYXHOST_ADMIN_PASSWORD"]=secret_values["admin_pw"]
-        bind="127.0.0.1"
+        bind="0.0.0.0" if railway else "127.0.0.1"
     else:
         env["VITE_SUPABASE_URL"]=f"http://{api_host}:54321"
         env.setdefault("NYXHOST_ADMIN_PASSWORD", "admin@211707")
@@ -111,8 +113,8 @@ def main():
             return 1
     def start_web():
         if prod:
-            return subprocess.Popen(["npm","run","preview","--","--host",bind,"--port","3000"],cwd=ROOT,env=env)
-        return subprocess.Popen(["npm","run","dev","--","--host",bind,"--port","3000"],cwd=ROOT,env=env)
+            return subprocess.Popen(["npm","run","preview","--","--host",bind,"--port",str(web_port)],cwd=ROOT,env=env)
+        return subprocess.Popen(["npm","run","dev","--","--host",bind,"--port",str(web_port)],cwd=ROOT,env=env)
     web=start_web()
     processes.append(web)
     print("\nNyxhost is running with the original UI and local SQLite database.")
@@ -120,7 +122,7 @@ def main():
     if public:
         print(f"PUBLIC MODE: point your tunnel / reverse proxy for https://{domain} at http://127.0.0.1:3000")
         print(f"Admin login: {env['NYXHOST_ADMIN_EMAIL']} / {env['NYXHOST_ADMIN_PASSWORD']}  (change it after logging in)")
-    print("Open: http://127.0.0.1:3000")
+    print(f"Open: http://0.0.0.0:{web_port}" if railway else "Open: http://127.0.0.1:3000")
     print("Database: owlcast.db (created automatically in this folder)")
     print("Press Ctrl+C to stop.\n")
     # Keep the Quest engine alive: the web server loads (and boots the engine) on its first request,
@@ -135,7 +137,7 @@ def main():
     def keepalive():
         # Poking the web server boots the background engines (src/server.ts) after every restart.
         while not stop_evt.is_set():
-            try: urllib.request.urlopen("http://127.0.0.1:3000/login",timeout=30).read(1)
+            try: urllib.request.urlopen(f"http://127.0.0.1:{web_port}/login",timeout=30).read(1)
             except Exception: pass
             stop_evt.wait(10)
     threading.Thread(target=keepalive,daemon=True).start()
