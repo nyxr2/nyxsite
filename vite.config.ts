@@ -1,22 +1,41 @@
+
 import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 
-// Public hosting (NYXHOST_DOMAIN set -> app.py exports NYXHOST_ALLOWED_HOST):
-//  - accept the public Host header
-//  - proxy the auth/data API on the SAME origin, so only port 3000 has to be published
-//  - no HMR websocket (it cannot work through a tunnel / reverse proxy)
-const publicHost = process.env.NYXHOST_ALLOWED_HOST || "";
-const apiProxy = {
-  "/auth/v1": { target: "http://127.0.0.1:54321", xfwd: true },
-  "/rest/v1": { target: "http://127.0.0.1:54321", xfwd: true },
-};
-const hosts = [publicHost, "localhost", "127.0.0.1"];
+// Railway / public hosting
+const publicHost =
+  process.env.NYXHOST_ALLOWED_HOST ||
+  "nyxsite-production.up.railway.app";
 
-// Pre-transform the heavy pages when the dev server starts, so the first visit to /dashboard does not
-// wait for Vite to compile them on demand (this was a large part of the slow first load).
+const isPublic = Boolean(
+  process.env.NYXHOST_ALLOWED_HOST ||
+  process.env.RAILWAY_ENVIRONMENT ||
+  process.env.RAILWAY_PROJECT_ID
+);
+
+const port = Number(process.env.PORT || 8080);
+
+const apiProxy = {
+  "/auth/v1": {
+    target: "http://127.0.0.1:54321",
+    xfwd: true,
+  },
+  "/rest/v1": {
+    target: "http://127.0.0.1:54321",
+    xfwd: true,
+  },
+};
+
+const hosts = [
+  publicHost,
+  "nyxsite-production.up.railway.app",
+  "localhost",
+  "127.0.0.1",
+];
+
 const warmup = {
   clientFiles: [
     "./src/routes/__root.tsx",
@@ -26,18 +45,46 @@ const warmup = {
     "./src/components/owlcast/*.tsx",
     "./src/integrations/supabase/client.ts",
   ],
-  ssrFiles: ["./src/server/dashboard.functions.ts", "./src/integrations/supabase/auth-middleware.ts"],
+  ssrFiles: [
+    "./src/server/dashboard.functions.ts",
+    "./src/integrations/supabase/auth-middleware.ts",
+  ],
 };
 
 export default defineConfig({
-  plugins: [tanstackStart(), viteReact(), tailwindcss()],
+  plugins: [
+    tanstackStart(),
+    viteReact(),
+    tailwindcss(),
+  ],
+
   resolve: {
     tsconfigPaths: true,
-    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    alias: {
+      "@": fileURLToPath(
+        new URL("./src", import.meta.url)
+      ),
+    },
   },
+
   server: {
+    host: "0.0.0.0",
+    port,
+    strictPort: true,
     warmup,
-    ...(publicHost ? { allowedHosts: hosts, hmr: false, proxy: apiProxy } : {}),
+    allowedHosts: hosts,
+    ...(isPublic
+      ? {
+          hmr: false,
+          proxy: apiProxy,
+        }
+      : {}),
   },
-  ...(publicHost ? { preview: { allowedHosts: hosts, proxy: apiProxy } } : {}),
+
+  preview: {
+    host: "0.0.0.0",
+    port,
+    allowedHosts: hosts,
+    proxy: apiProxy,
+  },
 });
